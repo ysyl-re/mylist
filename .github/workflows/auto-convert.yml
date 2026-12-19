@@ -15,18 +15,31 @@ jobs:
 
     steps:
       - name: 动态获取并下载最新版 Mihomo 内核
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # 提取最新版本号
-          LATEST_VERSION=$(curl -s https://api.github.com/repos/MetaCubeX/mihomo/releases/latest | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/')
+          set -euo pipefail
+        
+          # 提取最新版本号（带 token，避免共享 runner IP 未认证限流）
+          LATEST_VERSION=$(curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/MetaCubeX/mihomo/releases/latest \
+            | jq -r '.tag_name // empty')
+          if [ -z "$LATEST_VERSION" ]; then
+            echo "::error::未能获取 Mihomo 最新版本号"
+            exit 1
+          fi
           echo "🤖 探测到 Mihomo 最新版本: $LATEST_VERSION"
-          
+        
           # 拼接并下载
           DOWNLOAD_URL="https://github.com/MetaCubeX/mihomo/releases/download/${LATEST_VERSION}/mihomo-linux-amd64-${LATEST_VERSION}.gz"
           echo "🔗 开始下载: $DOWNLOAD_URL"
-          
-          curl -L -o mihomo.gz "$DOWNLOAD_URL"
-          gunzip mihomo.gz
+        
+          curl -fL --retry 3 --retry-delay 2 -o mihomo.gz "$DOWNLOAD_URL"
+          gunzip -f mihomo.gz
           chmod +x mihomo
+          ./mihomo -v
 
       - name: 下载第三方规则
         run: |
