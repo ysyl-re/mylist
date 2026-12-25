@@ -2,7 +2,7 @@ name: Auto Build ChinaIPs
 
 on:
   schedule:
-    - cron: '06 18 * * *' # 北京时间02:06 
+    - cron: '06 18 * * *' # 北京时间02:06
   workflow_dispatch:
 
 jobs:
@@ -19,9 +19,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-        
+
           # 提取最新版本号（带 token，避免共享 runner IP 未认证限流）
-          LATEST_VERSION=$(curl -fsSL \
+          LATEST_VERSION=$(curl -fsSL --retry 3 --retry-delay 2 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             https://api.github.com/repos/MetaCubeX/mihomo/releases/latest \
@@ -31,11 +31,11 @@ jobs:
             exit 1
           fi
           echo "🤖 探测到 Mihomo 最新版本: $LATEST_VERSION"
-        
+
           # 拼接并下载
           DOWNLOAD_URL="https://github.com/MetaCubeX/mihomo/releases/download/${LATEST_VERSION}/mihomo-linux-amd64-${LATEST_VERSION}.gz"
           echo "🔗 开始下载: $DOWNLOAD_URL"
-        
+
           curl -fL --retry 3 --retry-delay 2 -o mihomo.gz "$DOWNLOAD_URL"
           gunzip -f mihomo.gz
           chmod +x mihomo
@@ -43,15 +43,37 @@ jobs:
 
       - name: 下载第三方规则
         run: |
-          curl -L -o china_ip.yaml "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/ChinaIPs/ChinaIPs_IP.yaml"
-          curl -L -o china_bgp.txt "https://github.com/misakaio/chnroutes2/raw/refs/heads/master/chnroutes.txt"
-          curl -sL "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nvidia.list" | sed '/nvidia.cn/d' > nvidia.list
-          curl -sL "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/cn.list" | sed '/nikke/d' > cn.list
-          curl -L -o domains-A.txt "https://bufanche.com/downloads/privacy-blocklist/domains-A.txt"
-          curl -L -o domains-AB.txt "https://bufanche.com/downloads/privacy-blocklist/domains-AB.txt"
+          set -euo pipefail
+
+          # 全部带 -f：HTTP 错误当场失败重试，不把错误响应存成规则文件
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o china_ip.yaml "https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/ChinaIPs/ChinaIPs_IP.yaml"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o china_bgp.txt "https://github.com/misakaio/chnroutes2/raw/refs/heads/master/chnroutes.txt"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nvidia.list" | sed '/nvidia.cn/d' > nvidia.list
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/cn.list" | sed '/nikke/d' > cn.list
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o domains-A.txt "https://bufanche.com/downloads/privacy-blocklist/domains-A.txt"
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o domains-AB.txt "https://bufanche.com/downloads/privacy-blocklist/domains-AB.txt"
+
+          wc -c china_ip.yaml china_bgp.txt nvidia.list cn.list domains-A.txt domains-AB.txt
+
+          # 任一源文件为空、或只剩注释行，都在下载步报错，不让它毒到转换步
+          for f in china_ip.yaml china_bgp.txt nvidia.list cn.list domains-A.txt domains-AB.txt; do
+            if ! grep -qvE '^[[:space:]]*(#|$)' "$f"; then
+              echo "::error::$f 没有有效规则行，前 20 行如下："
+              head -n 20 "$f"
+              exit 1
+            fi
+          done
+
+          if ! grep -q '^payload:' china_ip.yaml; then
+            echo "::error::china_ip.yaml 不是规则文件，前 20 行如下："
+            head -n 20 china_ip.yaml
+            exit 1
+          fi
 
       - name: 编译mrs
         run: |
+          set -euo pipefail
+
           ./mihomo convert-ruleset ipcidr yaml china_ip.yaml ChinaIPs.mrs
           ./mihomo convert-ruleset ipcidr text china_bgp.txt ChinaBGP.mrs
           ./mihomo convert-ruleset domain text nvidia.list nvidia.mrs
@@ -59,23 +81,27 @@ jobs:
           ./mihomo convert-ruleset domain text domains-A.txt domains-A.mrs
           ./mihomo convert-ruleset domain text domains-AB.txt domains-AB.mrs
 
+          ls -lh *.mrs
+
       - name: 新建孤儿分支并强制覆盖auto分支
         run: |
+          set -euo pipefail
+
           mkdir publish
           mv *.mrs publish/
           cd publish
-          
+
           git init
           git checkout --orphan auto
-          
+
           git config user.email "action@github.com"
           git config user.name "GitHub Action"
-          
+
           git add *.mrs
-          git commit -m "🤖 规则编译更新: $(date +'%Y-%m-%d %H:%M:%S')"
-          
+          git commit -m "🤖 规则编译更新: $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S')"
+
           git push -f https://${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git auto
-          
+
       - name: 清理 Actions 历史日志
         uses: igorjs/gh-actions-clean-workflow@v7
         with:
