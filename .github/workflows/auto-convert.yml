@@ -50,8 +50,8 @@ jobs:
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o china_bgp.txt "https://github.com/misakaio/chnroutes2/raw/refs/heads/master/chnroutes.txt"
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nvidia.list" | sed '/nvidia.cn/d' > nvidia.list
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/cn.list" | sed -E '/nikke|levelinfinite|proximabeta/d' > cn.list
-          # 上游 nikke 缺 nikke-global.com，补上；sort -u 防上游日后补齐后重复
-          { curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nikke.list"; echo '+.nikke-global.com'; } | sort -u > nikke.list
+          # 上游 nikke 缺 nikke-global.com，补上；先 echo 补换行（上游末行无换行），sort -u 防上游日后补齐后重复
+          { curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nikke.list"; echo; echo '+.nikke-global.com'; } | sort -u | sed '/^$/d' > nikke.list
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o domains-A.txt "https://bufanche.com/downloads/privacy-blocklist/domains-A.txt"
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o domains-AB.txt "https://bufanche.com/downloads/privacy-blocklist/domains-AB.txt"
 
