@@ -50,13 +50,15 @@ jobs:
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o china_bgp.txt "https://github.com/misakaio/chnroutes2/raw/refs/heads/master/chnroutes.txt"
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nvidia.list" | sed '/nvidia.cn/d' > nvidia.list
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/cn.list" | sed -E '/nikke|levelinfinite|proximabeta/d' > cn.list
+          # 上游 nikke 缺 nikke-global.com，补上；sort -u 防上游日后补齐后重复
+          { curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors "https://github.com/MetaCubeX/meta-rules-dat/raw/refs/heads/meta/geo/geosite/nikke.list"; echo '+.nikke-global.com'; } | sort -u > nikke.list
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o domains-A.txt "https://bufanche.com/downloads/privacy-blocklist/domains-A.txt"
           curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o domains-AB.txt "https://bufanche.com/downloads/privacy-blocklist/domains-AB.txt"
 
-          wc -c china_ip.yaml china_bgp.txt nvidia.list cn.list domains-A.txt domains-AB.txt
+          wc -c china_ip.yaml china_bgp.txt nvidia.list cn.list nikke.list domains-A.txt domains-AB.txt
 
           # 任一源文件为空、或只剩注释行，都在下载步报错，不让它毒到转换步
-          for f in china_ip.yaml china_bgp.txt nvidia.list cn.list domains-A.txt domains-AB.txt; do
+          for f in china_ip.yaml china_bgp.txt nvidia.list cn.list nikke.list domains-A.txt domains-AB.txt; do
             if ! grep -qvE '^[[:space:]]*(#|$)' "$f"; then
               echo "::error::$f 没有有效规则行，前 20 行如下："
               head -n 20 "$f"
@@ -78,6 +80,7 @@ jobs:
           ./mihomo convert-ruleset ipcidr text china_bgp.txt ChinaBGP.mrs
           ./mihomo convert-ruleset domain text nvidia.list nvidia.mrs
           ./mihomo convert-ruleset domain text cn.list cn.mrs
+          ./mihomo convert-ruleset domain text nikke.list nikke.mrs
           ./mihomo convert-ruleset domain text domains-A.txt domains-A.mrs
           ./mihomo convert-ruleset domain text domains-AB.txt domains-AB.mrs
 
