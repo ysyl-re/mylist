@@ -72,6 +72,35 @@ jobs:
             exit 1
           fi
 
+          # 后置断言：只查非空挡不住粘行、sed 没删干净、下载截断这类静默劣化，
+          # 凌晨自动跑没人看 wc -c，劣化产物会直接覆盖 auto 分支。
+          fail() { echo "::error::$1"; exit 1; }
+
+          # nikke 七条须齐全，sea/global 正是末行无换行时会粘成一条的那两条
+          grep -qx '+.nikke-sea.com' nikke.list || fail "nikke.list 缺 +.nikke-sea.com 整行，疑似粘行或上游改版"
+          grep -qx '+.nikke-global.com' nikke.list || fail "nikke.list 缺 +.nikke-global.com 整行，疑似粘行或追加失效"
+          [ "$(grep -c . nikke.list)" -ge 7 ] || fail "nikke.list 不足 7 条"
+
+          # cn 里不许再剩这三个词，nvidia 里不许再剩 nvidia.cn
+          if grep -qiE 'nikke|levelinfinite|proximabeta' cn.list; then
+            fail "cn.list 里仍有 nikke/levelinfinite/proximabeta，sed 删除失效"
+          fi
+          if grep -q 'nvidia\.cn' nvidia.list; then
+            fail "nvidia.list 里仍有 nvidia.cn，sed 删除失效"
+          fi
+
+          # 字节下限取 2026-12-24 日志实测值的一半左右（cn 为上游十万行量级），
+          # 只拦数量级塌陷（截断/错误页/上游改版），正常增删碰不到
+          check_min() {
+            size=$(wc -c < "$1")
+            [ "$size" -ge "$2" ] || fail "$1 只有 $size 字节，低于下限 $2，疑似下载截断或上游改版"
+          }
+          check_min china_ip.yaml 100000
+          check_min china_bgp.txt 30000
+          check_min cn.list 500000
+          check_min domains-A.txt 5000
+          check_min domains-AB.txt 20000
+
       - name: 编译mrs
         run: |
           set -euo pipefail
